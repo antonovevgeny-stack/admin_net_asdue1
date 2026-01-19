@@ -1,0 +1,267 @@
+{% extends "layout.html" %}
+
+{% block title %}Сканирование сети - АСДУЕ{% endblock %}
+
+{% block extra_css %}
+<style>
+    .status-card {
+        background: rgba(0, 0, 0, 0.2);
+        border-radius: 10px;
+        padding: 15px;
+        text-align: center;
+    }
+    
+    .status-value {
+        font-size: 1.5em;
+        font-weight: bold;
+        margin-top: 5px;
+    }
+    
+    .log-container {
+        background: rgba(0, 0, 0, 0.3);
+        border-radius: 10px;
+        padding: 15px;
+        margin-top: 20px;
+        max-height: 400px;
+        overflow-y: auto;
+    }
+    
+    .log-entry {
+        padding: 5px 10px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        font-family: monospace;
+        font-size: 0.9em;
+    }
+    
+    .log-entry.info {
+        color: #00ffff;
+    }
+    
+    .log-entry.success {
+        color: #00ff00;
+    }
+    
+    .log-entry.error {
+        color: #ff5555;
+    }
+    
+    .log-entry.warning {
+        color: #ffff00;
+    }
+    
+    .log-timestamp {
+        color: #888;
+        margin-right: 10px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<h1 class="mb-4"><i class="fas fa-radar me-2"></i>Сканирование сети</h1>
+
+<!-- Статус сканирования -->
+<div class="row mb-4">
+    <div class="col-md-3">
+        <div class="status-card">
+            <div class="text-muted small">Статус</div>
+            <div class="status-value" id="scanStatus">
+                {% if is_scanning %}Сканирование...{% else %}Готов{% endif %}
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="status-card">
+            <div class="text-muted small">Прогресс</div>
+            <div class="status-value" id="scanProgress">0%</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="status-card">
+            <div class="text-muted small">Найдено устройств</div>
+            <div class="status-value" id="hostsFound">0</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="status-card">
+            <div class="text-muted small">Текущая сеть</div>
+            <div class="status-value" id="currentNetwork">-</div>
+        </div>
+    </div>
+</div>
+
+<!-- Управление -->
+<div class="card mb-4">
+    <div class="card-header">
+        <h5 class="mb-0"><i class="fas fa-play-circle me-2"></i>Управление сканированием</h5>
+    </div>
+    <div class="card-body">
+        <div class="d-flex gap-2 mb-3">
+            <button class="btn btn-primary" onclick="startScan()" id="startBtn">
+                <i class="fas fa-play me-1"></i>Запуск сканирования
+            </button>
+            <button class="btn btn-warning" onclick="stopScan()" id="stopBtn" disabled>
+                <i class="fas fa-stop me-1"></i>Остановить
+            </button>
+            <button class="btn btn-outline-secondary" onclick="clearResults()">
+                <i class="fas fa-trash me-1"></i>Очистить результаты
+            </button>
+            <span class="loading-spinner ms-2" id="loadingSpinner" style="display: none;">
+                <i class="fas fa-spinner fa-spin"></i> Загрузка...
+            </span>
+        </div>
+        
+        <div class="progress mb-3">
+            <div class="progress-bar" id="progressBar" role="progressbar" style="width: 0%"></div>
+        </div>
+        
+        <div class="row">
+            <div class="col-md-6">
+                <div class="mb-2">
+                    <span class="text-muted">Сетей в очереди:</span>
+                    <span class="badge bg-secondary ms-2" id="networksCount">0</span>
+                </div>
+            </div>
+            <div class="col-md-6 text-end">
+                <div class="mb-2">
+                    <span class="text-muted">Последнее сканирование:</span>
+                    <span class="ms-2" id="lastScanTime">-</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Логи сканирования -->
+<div class="card">
+    <div class="card-header">
+        <h5 class="mb-0"><i class="fas fa-terminal me-2"></i>Лог сканирования</h5>
+    </div>
+    <div class="card-body p-0">
+        <div class="log-container" id="scanLogs">
+            <div class="log-entry info">
+                <span class="log-timestamp">{{ scan_data.start_time or '--:--:--' }}</span>
+                <span class="log-message">Система сканирования готова к работе.</span>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let scanInterval;
+    
+    function startScan() {
+        document.getElementById('startBtn').disabled = true;
+        document.getElementById('stopBtn').disabled = false;
+        document.getElementById('loadingSpinner').style.display = 'inline-block';
+        
+        fetch('/api/scan/start', { method: 'POST' })
+            .then(response => response.json())
+            .then(data => {
+                addLog(data.message, data.status === 'success' ? 'success' : 'error');
+                if (data.status === 'success') {
+                    startStatusPolling();
+                } else {
+                    document.getElementById('startBtn').disabled = false;
+                    document.getElementById('loadingSpinner').style.display = 'none';
+                }
+            })
+            .catch(error => {
+                addLog('Ошибка соединения: ' + error, 'error');
+                document.getElementById('startBtn').disabled = false;
+                document.getElementById('loadingSpinner').style.display = 'none';
+            });
+    }
+    
+    function stopScan() {
+        fetch('/api/scan/stop', { method: 'POST' })
+            .then(response => response.json())
+            .then(data => {
+                addLog(data.message, 'warning');
+                document.getElementById('stopBtn').disabled = true;
+            });
+    }
+    
+    function clearResults() {
+        if (confirm('Очистить все результаты сканирования?')) {
+            fetch('/api/scan/clear', { method: 'POST' })
+                .then(response => response.json())
+                .then(data => {
+                    addLog(data.message, 'info');
+                    updateStatus();
+                });
+        }
+    }
+    
+    function startStatusPolling() {
+        if (scanInterval) clearInterval(scanInterval);
+        
+        scanInterval = setInterval(() => {
+            fetch('/api/scan/status')
+                .then(response => response.json())
+                .then(data => {
+                    updateStatus(data);
+                    if (!data.is_scanning) {
+                        clearInterval(scanInterval);
+                        document.getElementById('startBtn').disabled = false;
+                        document.getElementById('stopBtn').disabled = true;
+                        document.getElementById('loadingSpinner').style.display = 'none';
+                    }
+                });
+        }, 2000);
+    }
+    
+    function updateStatus(data) {
+        if (!data) return;
+        
+        document.getElementById('scanStatus').textContent = 
+            data.is_scanning ? 'Сканирование...' : 'Готов';
+        document.getElementById('scanProgress').textContent = data.progress + '%';
+        document.getElementById('progressBar').style.width = data.progress + '%';
+        document.getElementById('hostsFound').textContent = data.hosts_found;
+        document.getElementById('currentNetwork').textContent = data.current_network || '-';
+        document.getElementById('lastScanTime').textContent = data.end_time || '-';
+        
+        // Обновляем логи
+        const logsContainer = document.getElementById('scanLogs');
+        if (data.logs && data.logs.length > 0) {
+            const currentLogs = Array.from(logsContainer.children).map(el => 
+                el.querySelector('.log-message').textContent
+            );
+            
+            data.logs.forEach(log => {
+                if (!currentLogs.includes(log.message)) {
+                    addLog(log.message, log.type, log.timestamp);
+                }
+            });
+        }
+    }
+    
+    function addLog(message, type, timestamp = new Date().toLocaleTimeString()) {
+        const logsContainer = document.getElementById('scanLogs');
+        const logEntry = document.createElement('div');
+        logEntry.className = `log-entry ${type}`;
+        logEntry.innerHTML = `
+            <span class="log-timestamp">[${timestamp}]</span>
+            <span class="log-message">${message}</span>
+        `;
+        logsContainer.appendChild(logEntry);
+        logsContainer.scrollTop = logsContainer.scrollHeight;
+    }
+    
+    // Загружаем статус при загрузке страницы
+    document.addEventListener('DOMContentLoaded', () => {
+        fetch('/api/scan/status')
+            .then(response => response.json())
+            .then(data => updateStatus(data));
+        
+        // Загружаем количество сетей
+        fetch('/api/networks/list')
+            .then(response => response.json())
+            .then(data => {
+                document.getElementById('networksCount').textContent = data.networks.length;
+            });
+    });
+</script>
+{% endblock %}

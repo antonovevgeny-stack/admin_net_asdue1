@@ -1,0 +1,265 @@
+{% extends "layout.html" %}
+
+{% block title %}Статистика - АСДУЕ{% endblock %}
+
+{% block extra_css %}
+<style>
+    .stat-card {
+        background: rgba(0, 0, 0, 0.2);
+        border-radius: 10px;
+        padding: 20px;
+        margin-bottom: 20px;
+        text-align: center;
+    }
+    
+    .card-value {
+        font-size: 2em;
+        font-weight: bold;
+        color: #667eea;
+        margin: 10px 0;
+    }
+    
+    .progress-custom {
+        height: 8px;
+        background: rgba(255, 255, 255, 0.1);
+        border-radius: 4px;
+        margin: 5px 0;
+    }
+    
+    .progress-bar-custom {
+        background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+        border-radius: 4px;
+    }
+    
+    .distribution-item {
+        padding: 10px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        display: flex;
+        align-items: center;
+    }
+    
+    .distribution-name {
+        flex: 1;
+    }
+    
+    .distribution-count {
+        background: rgba(102, 126, 234, 0.2);
+        color: #667eea;
+        padding: 5px 10px;
+        border-radius: 12px;
+        font-weight: bold;
+        margin: 0 10px;
+    }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+{% endblock %}
+
+{% block content %}
+<h1 class="mb-4"><i class="fas fa-chart-bar me-2"></i>Статистика сети</h1>
+
+{% if stats.total_hosts > 0 %}
+    <!-- Основная статистика -->
+    <div class="row mb-4">
+        <div class="col-md-3">
+            <div class="stat-card">
+                <div class="stat-icon">
+                    <i class="fas fa-server fa-2x mb-3"></i>
+                </div>
+                <div class="card-value">{{ stats.total_hosts }}</div>
+                <div class="text-muted">Всего устройств</div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="stat-card">
+                <div class="stat-icon">
+                    <i class="fas fa-industry fa-2x mb-3"></i>
+                </div>
+                <div class="card-value">{{ stats.vendors|length }}</div>
+                <div class="text-muted">Производителей</div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="stat-card">
+                <div class="stat-icon">
+                    <i class="fas fa-laptop fa-2x mb-3"></i>
+                </div>
+                <div class="card-value">{{ stats.os_distribution|length }}</div>
+                <div class="text-muted">Типов ОС</div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="stat-card">
+                <div class="stat-icon">
+                    <i class="fas fa-history fa-2x mb-3"></i>
+                </div>
+                <div class="card-value">
+                    {% if stats.scan_history %}
+                        {{ stats.scan_history|length }}
+                    {% else %}
+                        0
+                    {% endif %}
+                </div>
+                <div class="text-muted">Сканирований</div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Распределение по производителям -->
+    <div class="row mb-4">
+        <div class="col-md-6">
+            <div class="card h-100">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="fas fa-industry me-2"></i>Распределение по производителям</h5>
+                </div>
+                <div class="card-body">
+                    <canvas id="vendorsChart" height="200"></canvas>
+                    <div class="mt-3">
+                        {% for vendor, count in stats.vendors.items()|sort(attribute='1', reverse=True) %}
+                        <div class="distribution-item">
+                            <div class="distribution-name">{{ vendor if vendor else 'Неизвестно' }}</div>
+                            <div class="distribution-count">{{ count }}</div>
+                            <div class="progress-custom">
+                                <div class="progress-bar-custom" style="width: {{ (count / stats.total_hosts * 100)|round(1) }}%"></div>
+                            </div>
+                            <small class="text-muted ms-2">{{ (count / stats.total_hosts * 100)|round(1) }}%</small>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Распределение по ОС -->
+        <div class="col-md-6">
+            <div class="card h-100">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="fas fa-laptop-code me-2"></i>Распределение по ОС</h5>
+                </div>
+                <div class="card-body">
+                    <canvas id="osChart" height="200"></canvas>
+                    <div class="mt-3">
+                        {% for os, count in stats.os_distribution.items()|sort(attribute='1', reverse=True) %}
+                        <div class="distribution-item">
+                            <div class="distribution-name">{{ os if os else 'Неизвестно' }}</div>
+                            <div class="distribution-count">{{ count }}</div>
+                            <div class="progress-custom">
+                                <div class="progress-bar-custom" style="width: {{ (count / stats.total_hosts * 100)|round(1) }}%"></div>
+                            </div>
+                            <small class="text-muted ms-2">{{ (count / stats.total_hosts * 100)|round(1) }}%</small>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Детальная статистика -->
+    <div class="card">
+        <div class="card-header">
+            <h5 class="mb-0"><i class="fas fa-info-circle me-2"></i>Детальная статистика</h5>
+        </div>
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-6">
+                    <h6><i class="fas fa-industry me-2"></i>Топ-5 производителей</h6>
+                    <table class="table table-dark table-sm">
+                        <tbody>
+                            {% for vendor, count in stats.vendors.items()|sort(attribute='1', reverse=True)|slice(5) %}
+                            <tr>
+                                <td>{{ vendor if vendor else 'Неизвестно' }}</td>
+                                <td class="text-end">{{ count }} устройств</td>
+                                <td class="text-end">{{ (count / stats.total_hosts * 100)|round(1) }}%</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <div class="col-md-6">
+                    <h6><i class="fas fa-laptop me-2"></i>Топ-5 операционных систем</h6>
+                    <table class="table table-dark table-sm">
+                        <tbody>
+                            {% for os, count in stats.os_distribution.items()|sort(attribute='1', reverse=True)|slice(5) %}
+                            <tr>
+                                <td>{{ os if os else 'Неизвестно' }}</td>
+                                <td class="text-end">{{ count }} устройств</td>
+                                <td class="text-end">{{ (count / stats.total_hosts * 100)|round(1) }}%</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            // График производителей
+            const vendorsCtx = document.getElementById('vendorsChart').getContext('2d');
+            const vendorsData = {
+                labels: {{ stats.vendors.keys()|list|tojson }},
+                datasets: [{
+                    data: {{ stats.vendors.values()|list|tojson }},
+                    backgroundColor: [
+                        '#667eea', '#764ba2', '#6B8E23', '#FF8C00', '#DC143C',
+                        '#20B2AA', '#9370DB', '#FF6347', '#3CB371', '#4682B4'
+                    ]
+                }]
+            };
+            
+            new Chart(vendorsCtx, {
+                type: 'pie',
+                data: vendorsData,
+                options: {
+                    responsive: true,
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: { color: '#e0e0e0' }
+                        }
+                    }
+                }
+            });
+            
+            // График ОС
+            const osCtx = document.getElementById('osChart').getContext('2d');
+            const osData = {
+                labels: {{ stats.os_distribution.keys()|list|tojson }},
+                datasets: [{
+                    data: {{ stats.os_distribution.values()|list|tojson }},
+                    backgroundColor: [
+                        '#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', '#9966FF',
+                        '#FF9F40', '#FF6384', '#C9CBCF', '#7CBF4F', '#E7E9ED'
+                    ]
+                }]
+            };
+            
+            new Chart(osCtx, {
+                type: 'doughnut',
+                data: osData,
+                options: {
+                    responsive: true,
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: { color: '#e0e0e0' }
+                        }
+                    }
+                }
+            });
+        });
+    </script>
+{% else %}
+    <div class="card">
+        <div class="card-body text-center py-5">
+            <i class="fas fa-chart-bar fa-4x text-muted mb-3"></i>
+            <h4>Нет статистических данных</h4>
+            <p class="text-muted">Запустите сканирование сети, чтобы собрать статистику.</p>
+            <a href="/scan" class="btn btn-primary mt-3">
+                <i class="fas fa-radar me-1"></i>Перейти к сканированию
+            </a>
+        </div>
+    </div>
+{% endif %}
+{% endblock %}
